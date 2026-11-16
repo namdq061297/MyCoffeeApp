@@ -42,7 +42,7 @@ fun BottomAppNavBar(
     BottomAppNavBarItem(
       icon = R.drawable.outline_account_circle_24,
       label = "Profile",
-      route = "profile"
+      route = Routes.PROFILE
     )
   )
 

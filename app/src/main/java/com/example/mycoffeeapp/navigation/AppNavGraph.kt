@@ -5,8 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -16,14 +18,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.mycoffeeapp.data.local.LocalStorageService
+import com.example.mycoffeeapp.local_storage.AccountStorage
 import com.example.mycoffeeapp.local_storage.CartStorage
 import com.example.mycoffeeapp.local_storage.WishlistStorage
 import com.example.mycoffeeapp.mock.MockData
 import com.example.mycoffeeapp.model.Product
+import com.example.mycoffeeapp.model.RegistrationErrors
 import com.example.mycoffeeapp.model.Wishlist
 import com.example.mycoffeeapp.screens.home.HomeScreen
 import com.example.mycoffeeapp.screens.order.OrderScreen
 import com.example.mycoffeeapp.screens.product.ProductDetailScreen
+import com.example.mycoffeeapp.screens.profile.ProfileScreen
+import com.example.mycoffeeapp.screens.profile.RegisterScreen
 import com.example.mycoffeeapp.screens.wishlist.WishlistScreen
 import kotlinx.coroutines.launch
 
@@ -32,6 +38,8 @@ object Routes {
   const val HOME = "home"
   const val CART = "cart"
   const val WISHLIST = "wishlist"
+  const val PROFILE = "profile"
+  const val REGISTER = "register"
   const val PRODUCT_DETAIL = "product_detail/{productId}"
 
   fun productDetail(productId: Int) = "product_detail/$productId"
@@ -44,6 +52,7 @@ fun AppNavGraph(
 ) {
   val cartStorage = remember(localStorage) { CartStorage(localStorage) }
   val wishlistStorage = remember(localStorage) { WishlistStorage(localStorage) }
+  val accountStorage = remember(localStorage) { AccountStorage(localStorage) }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
 
@@ -51,10 +60,11 @@ fun AppNavGraph(
     scope.launch { wishlistStorage.toggle(product.id) }
   }
 
-  // Chuyển tab ở bottom bar. Profile chưa có màn hình nên bỏ qua,
+  // Chuyển tab ở bottom bar. Chỉ cho phép các tab đã khai báo trong NavHost,
   // vì navigate tới route chưa khai báo sẽ làm app crash.
+  val tabRoutes = setOf(Routes.HOME, Routes.CART, Routes.WISHLIST, Routes.PROFILE)
   val onBottomNavClick: (String) -> Unit = { route ->
-    if (route == Routes.HOME || route == Routes.CART || route == Routes.WISHLIST) {
+    if (route in tabRoutes) {
       navController.navigate(route) {
         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -74,6 +84,48 @@ fun AppNavGraph(
         onBottomNavClick = onBottomNavClick,
         wishlist = wishlist,
         onWishlistClick = onWishlistClick,
+      )
+    }
+
+    composable(Routes.PROFILE) {
+      val session by accountStorage.session.collectAsState(initial = null)
+      var loginError by remember { mutableStateOf<String?>(null) }
+      // Chờ đọc xong phiên đăng nhập để không hiện nhầm form Login trong giây lát
+      session?.let {
+        ProfileScreen(
+          account = it.account,
+          loginError = loginError,
+          onLogin = { email, password ->
+            scope.launch {
+              loginError = if (accountStorage.login(email, password)) {
+                null
+              } else {
+                "Email or password is incorrect"
+              }
+            }
+          },
+          onSignUpClick = { navController.navigate(Routes.REGISTER) },
+          onLogout = {
+            loginError = null
+            scope.launch { accountStorage.logout() }
+          },
+          onBottomNavClick = onBottomNavClick,
+        )
+      }
+    }
+
+    composable(Routes.REGISTER) {
+      var errors by remember { mutableStateOf(RegistrationErrors()) }
+      RegisterScreen(
+        errors = errors,
+        onSubmit = { form ->
+          scope.launch {
+            errors = accountStorage.register(form)
+            // Đăng ký thành công thì đã tự đăng nhập: quay về tab Profile
+            if (errors.isValid) navController.popBackStack()
+          }
+        },
+        onBackClick = { navController.popBackStack() },
       )
     }
 
